@@ -7,7 +7,7 @@ import { ProjectGallery } from "./ProjectGallery";
 import "../styles/portfolio.css";
 
 export function Portfolio() {
-  const { name, role, about, contact, workIntro } = profile;
+  const { name, role, about, contact } = profile;
   const [project, setProject] = useState<Project | null>(null);
 
   return (
@@ -25,11 +25,7 @@ export function Portfolio() {
           </div>
         </div>
       </section>
-      {projects.length > 0 && <section id="projects" className="work-section portfolio-shell" aria-labelledby="work-title">
-        <header className="work-heading">
-          <h2 id="work-title">Selected work</h2>
-          {workIntro && <p>{workIntro}</p>}
-        </header>
+      {projects.length > 0 && <section id="projects" className="work-section" aria-labelledby="work-title">
         <ProjectGallery openProject={setProject} />
       </section>}
       <section id="contact" className="contact-section" aria-labelledby="contact-title">

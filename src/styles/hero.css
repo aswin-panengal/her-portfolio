@@ -1,5 +1,4 @@
 .hero {
-  --frame: #241520;
   --ivory: #fff1e6;
   --ink: #3e1e33;
   --muted-ink: #654055;
@@ -8,9 +7,11 @@
   display: flex;
   flex-direction: column;
   min-height: 100svh;
-  padding: 0 var(--gutter) var(--gutter);
-  background: var(--frame);
-  color: var(--ivory);
+  background:
+    linear-gradient(0deg, #ba8598, transparent 30%),
+    radial-gradient(ellipse at 50% 43%, #ffdbbf 0%, #edb0ac 37%, transparent 71%),
+    linear-gradient(115deg, #e8b2ba, #ca8da0 58%, #e7acb1);
+  color: var(--ink);
 }
 
 /* The intro layers hand off to the interactive portrait after the reveal. */
@@ -113,45 +114,32 @@
   opacity: 0;
 }
 
-.hero-header {
+.hero-nav {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 1rem;
   min-height: clamp(4rem, 8vw, 5.25rem);
-  padding-inline: clamp(0.4rem, 1.2vw, 1.1rem);
+  padding-inline: calc(var(--gutter) + clamp(0.4rem, 1.2vw, 1.1rem));
 }
 
-.hero-wordmark {
-  justify-self: start;
-  font-size: clamp(1.65rem, 3.2vw, 2.65rem);
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -.045em;
-}
-
-.hero-wordmark span {
-  color: #ef9fa7;
-}
-
-.hero-nav {
+.hero-nav-links {
+  grid-column: 2;
   display: flex;
   align-items: center;
   gap: clamp(1rem, 4vw, 4rem);
-  color: #e8cbd2;
 }
 
-.hero-nav a,
-.hero-header-contact {
+.hero-nav a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
   font-size: 0.88rem;
 }
 
-.hero-nav a:hover,
-.hero-header-contact:hover {
-  color: #ffb7b8;
+.hero-nav a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
 }
 
 .hero-header-contact {
@@ -167,25 +155,10 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 1fr auto;
-  min-height: max(35rem, calc(100svh - 7.25rem));
+  min-height: 35rem;
   overflow: clip;
-  padding: var(--stage-inset);
-  border: 1px solid #d495a5;
-  border-radius: clamp(1rem, 2vw, 1.75rem);
-  background: #ca8da0;
-  color: var(--ink);
-}
-
-.hero-backdrop {
-  position: absolute;
-  z-index: -2;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  background:
-    linear-gradient(0deg, #ba8598, transparent 30%),
-    radial-gradient(ellipse at 50% 43%, #ffdbbf 0%, #edb0ac 37%, transparent 71%),
-    linear-gradient(115deg, #e8b2ba, #ca8da0 58%, #e7acb1);
+  padding: var(--stage-inset) calc(var(--stage-inset) + var(--gutter))
+    calc(var(--stage-inset) + var(--gutter));
 }
 
 .hero-intro,
@@ -371,10 +344,31 @@
   opacity: 0;
 }
 
+.hero-portrait-wrap[data-cheek-active] .hero-portrait-canvas[data-ready] {
+  visibility: hidden;
+}
+
+.hero-portrait-wrap[data-cheek-active] .hero-cheek-canvas {
+  visibility: visible;
+}
+
+.hero-cheek-grip {
+  position: absolute;
+  clip-path: ellipse(50% 50%);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.hero-portrait-wrap[data-cheek-held],
+.hero-portrait-wrap[data-cheek-held] .hero-cheek-grip {
+  cursor: grabbing;
+}
+
 @media (max-width: 900px), (max-width: 1100px) and (orientation: portrait) {
   .hero-stage {
+    --stage-inset: clamp(1rem, 4.4vw, 2rem);
     min-height: clamp(36rem, calc(100svh - 4.75rem), 52rem);
-    padding: clamp(1rem, 4.4vw, 2rem);
   }
 
   .hero-intro,
@@ -413,16 +407,15 @@
 }
 
 @media (max-width: 420px) {
-  .hero-header {
+  .hero-nav {
     gap: 0.55rem;
   }
 
-  .hero-nav {
+  .hero-nav-links {
     gap: 0.65rem;
   }
 
-  .hero-nav a,
-  .hero-header-contact {
+  .hero-nav a {
     font-size: 0.77rem;
   }
 
@@ -436,6 +429,23 @@
 
   .hero-contact {
     padding-inline: 0.75rem;
+  }
+}
+
+/* Leave room for the title and footer around the portrait on short phones. */
+@media (max-width: 460px) and (max-height: 725px) {
+  .hero-stage {
+    min-height: max(33.5rem, calc(100svh - 4rem));
+  }
+
+  .hero-portrait-wrap {
+    bottom: 10%;
+    width: min(96%, 21.5rem, calc(100svh - 18rem));
+  }
+
+  .hero-portrait-inner,
+  .hero-camera canvas {
+    mask-image: linear-gradient(to bottom, black 72%, transparent 93%);
   }
 }
 

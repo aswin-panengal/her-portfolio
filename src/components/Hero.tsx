@@ -2,6 +2,7 @@ import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { profile, projects } from "../content/portfolio";
 import { mountPortrait } from "../portrait/engine";
+import { PORTRAIT_SIZE } from "../portrait/poses";
 import "../styles/hero.css";
 
 const links = [
@@ -10,7 +11,7 @@ const links = [
 ];
 
 export function Hero() {
-  const { name, wordmark, role, heroIntro, portrait } = profile;
+  const { name, role, heroIntro, portrait } = profile;
   const [opening, setOpening] = useState(() =>
     portrait.animate && !window.scrollY && (!location.hash || location.hash === "#top") &&
     !window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -34,6 +35,7 @@ export function Hero() {
         stage: stage.current,
         wrap: wrap.current,
         canvas: canvas.current,
+        portraitSrc: portrait.src,
         contact: contact.current,
         intro: intro.current,
         onReveal: () => setOpening(false),
@@ -47,42 +49,43 @@ export function Hero() {
       motion.removeEventListener("change", syncMotion);
       cleanup?.();
     };
-  }, [portrait.animate]);
+  }, [portrait.animate, portrait.src]);
 
   return (
     <section className="hero" aria-labelledby="hero-title">
       {opening && (
         <div className="hero-cinema" aria-hidden="true">
           <div className="hero-camera">
-            <canvas ref={intro} width="1254" height="1254" />
+            <canvas ref={intro} width={PORTRAIT_SIZE} height={PORTRAIT_SIZE} />
             <div className="hero-capture-frame" />
           </div>
         </div>
       )}
       <header className="hero-header">
-        <a className="hero-wordmark" href="#top" aria-label={`${name}, home`}>{wordmark}<span>.</span></a>
         <nav className="hero-nav" aria-label="Main navigation">
-          {links.map(([label, href]) => <a key={href} href={href}>{label}</a>)}
+          <div className="hero-nav-links">
+            {links.map(([label, href]) => <a key={href} href={href}>{label}</a>)}
+          </div>
+          <a className="hero-header-contact" href="#contact">
+            Contact <ArrowUpRight size={15} aria-hidden="true" />
+          </a>
         </nav>
-        <a className="hero-header-contact" href="#contact">
-          Contact <ArrowUpRight size={15} aria-hidden="true" />
-        </a>
       </header>
 
       <div ref={stage} className="hero-stage">
-        <div className="hero-backdrop" aria-hidden="true" />
-
         <div ref={wrap} className="hero-portrait-wrap">
           <div className="hero-portrait-inner" data-animated={portrait.animate}>
             <img
               src={`${import.meta.env.BASE_URL}${portrait.src}`}
-              width="1254"
-              height="1254"
+              width={PORTRAIT_SIZE}
+              height={PORTRAIT_SIZE}
               alt={portrait.alt}
               draggable={false}
               fetchPriority="high"
             />
-            {portrait.animate && <canvas ref={canvas} className="hero-portrait-canvas" aria-hidden="true" />}
+            {portrait.animate && (
+              <canvas ref={canvas} width={0} height={0} className="hero-portrait-canvas" aria-hidden="true" />
+            )}
           </div>
         </div>
 

@@ -1,26 +1,9 @@
-import { makePortraitArt, PORTRAIT_SIZE } from "./art";
-import { atlasNames } from "./poses";
+import { makePortraitArt } from "./art";
+import { mountCheek } from "./cheek";
+import { atlasNames, PORTRAIT_SIZE, tugPose } from "./poses";
 import { startReveal } from "./reveal";
 
-const PATH = `${import.meta.env.BASE_URL}portrait/`;
 const resting = "forward";
-const gazeFrames = new Set(["forward", "left-level", "right", "left", "up-left", "up", "up-right-high"]);
-const idleWait = () => 27000 + Math.random() * 13000;
-
-const idleActs = [
-  [["soft-lid", 240], ["sneeze-ready", 200], ["yawn", 900], ["sneeze-ready", 130], ["soft-lid", 700]],
-  [["left-level", 520], ["right", 600], ["left-level", 400], [resting, 260]],
-  [["smug", 520], ["winkr", 420], ["kiss", 560], ["warm-smile", 900], ["shy", 620]],
-  [["left", 200], ["up-left", 95], ["up", 140], ["up-right-high", 105], [resting, 85], ["right", 240], ["deadpan", 700]],
-  [["whistle", 690], ["fish", 270], ["whistle", 620]],
-  [["soft-lid", 650], ["closed", 490], ["half", 350], ["closed", 1000], ["snore", 1800], ["shock", 550]],
-  [["winkl", 340]],
-  [["fish", 650], ["puff", 650], ["laugh", 710]],
-  [["stars", 900]],
-  [["raised", 480], ["cry", 1050], ["shy", 560]],
-  [["shock", 220], ["scared", 450], ["scrunch", 350], ["sick", 420]],
-];
-const sneeze = [["sneeze-ready", 380], ["half", 120], ["sneeze-ready", 500], ["sneeze", 260], ["dizzy", 580], ["shy", 620]];
 
 function trackEyes(gaze, pointer, elapsed) {
   const dx = pointer ? pointer[0] - 674 : 0;
@@ -40,6 +23,8 @@ function trackEyes(gaze, pointer, elapsed) {
 
 const hoverFaces = { leftEye: "winkl", rightEye: "winkr", mouth: "kiss" };
 const tapFaces = { forehead: "angry", leftEye: "winkl", rightEye: "winkr", mouth: "kiss", cheek: "puff", chin: "laugh" };
+// Hit areas use the source image's 1254px coordinates. The first match wins.
+// The nose stays in the map to keep that area separate from nearby tap zones.
 const zones = [
   ["leftEye", 556, 551, 72, 46],
   ["rightEye", 788, 499, 71, 45],
@@ -59,9 +44,9 @@ function overEarring(x, y) {
   return ((x - 947) / 72) ** 2 + ((y - 732) / 83) ** 2 <= 1;
 }
 
-async function load(name) {
+async function load(src) {
   const image = new Image();
-  image.src = `${PATH}${name}.webp`;
+  image.src = `${import.meta.env.BASE_URL}${src}`;
   await image.decode();
   return image;
 }
@@ -90,12 +75,12 @@ function blinkPose(elapsed) {
 }
 
 function fadeDuration(previous, next) {
+  if (previous === tugPose || next === tugPose) return 130;
   if (previous === "closed" || next === "closed" || previous === "half" || next === "half") return 34;
-  if (gazeFrames.has(previous) && gazeFrames.has(next)) return 43;
   return 70;
 }
 
-export function mountPortrait({ stage, wrap, canvas, contact, intro, onReveal }) {
+export function mountPortrait({ stage, wrap, canvas, portraitSrc, contact, intro, onReveal }) {
   const context = canvas.getContext("2d");
   if (!context) return onReveal();
   const controller = new AbortController();
@@ -105,7 +90,7 @@ export function mountPortrait({ stage, wrap, canvas, contact, intro, onReveal })
   let raf = 0;
   let visible = true;
   let dirty = true;
-  let bounds;
+  let cheek;
 
   const state = { gaze: { x: 0, y: 0 }, from: resting, to: resting, blend: 1, swing: 0, smile: 0 };
   let targetSince = -Infinity;
@@ -125,11 +110,11 @@ export function mountPortrait({ stage, wrap, canvas, contact, intro, onReveal })
   let swingHovered = false;
   let blinkFrom = Infinity;
   let nextBlink = performance.now() + 2400;
-  let nextIdle = performance.now() + idleWait();
-  let idleIndex = 0;
-  let act = null;
   let tap = null;
   let press = null;
+  let cheekPulls = [];
+  let cheekPoseUntil = 0;
+  let cheekAngryUntil = 0;
   let opening = Boolean(intro);
   let cancelReveal;
   let revealTimeout;
@@ -153,10 +138,14 @@ export function mountPortrait({ stage, wrap, canvas, contact, intro, onReveal })
   }
 
   const resize = new ResizeObserver(() => {
-    bounds = canvas.getBoundingClientRect();
+    const bounds = canvas.getBoundingClientRect();
     const scaling = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(bounds.width * scaling);
-    canvas.height = Math.round(bounds.height * scaling);
+    const width = Math.round(bounds.width * scaling);
+    const height = Math.round(bounds.height * scaling);
+    if (canvas.width === width && canvas.height === height && canvas.hasAttribute("data-ready")) return;
+    delete canvas.dataset.ready;
+    canvas.width = width;
+    canvas.height = height;
     context.setTransform(canvas.width / PORTRAIT_SIZE, 0, 0, canvas.height / PORTRAIT_SIZE, 0, 0);
     dirty = true;
   });
@@ -173,11 +162,6 @@ export function mountPortrait({ stage, wrap, canvas, contact, intro, onReveal })
     return [(event.clientX - rect.left) * PORTRAIT_SIZE / rect.width, (event.clientY - rect.top) * PORTRAIT_SIZE / rect.height];
   }
 
-  function interact(now) {
-    if (act?.idle) act = null;
-    nextIdle = now + idleWait();
-  }
-
   function leave() {
     pointer = null;
     previousX = undefined;
@@ -187,7 +171,28 @@ export function mountPortrait({ stage, wrap, canvas, contact, intro, onReveal })
     delete stage.dataset.gaze;
   }
 
+  function cancelPress() {
+    const id = press?.id;
+    if (press?.dragging) cheekPoseUntil = performance.now() + 105;
+    press = null;
+    cheek?.release();
+    if (id !== undefined && wrap.hasPointerCapture(id)) wrap.releasePointerCapture(id);
+  }
+
   stage.addEventListener("pointermove", (event) => {
+    if (press?.grip && press.id === event.pointerId) {
+      const [x, y] = position(event);
+      const dx = x - press.x;
+      const dy = y - press.y;
+      if (press.dragging || Math.hypot(dx, dy) > press.slack) {
+        if (!press.dragging) blinkFrom = Infinity;
+        press.dragging = true;
+        if (event.pointerType !== "touch") pointer = [x, y];
+        zone = null;
+        press.pull = Math.max(press.pull, cheek.drag(dx, dy, press.slack) ?? 0);
+        return;
+      }
+    }
     if (event.pointerType === "touch") return;
     const [x, y] = position(event);
     contactFocus = false;
@@ -198,8 +203,6 @@ export function mountPortrait({ stage, wrap, canvas, contact, intro, onReveal })
     const horizontal = (event.clientX - left) / width;
     const side = horizontal < .39 ? "left" : horizontal > .61 ? "right" : "";
     if (stage.dataset.gaze !== side) stage.dataset.gaze = side;
-    const now = performance.now();
-    interact(now);
     const nearDrop = overEarring(x, y);
     const nearFace = ((x - 690) / 205) ** 2 + ((y - 570) / 232) ** 2 < 1;
     const direction = previousX !== undefined && x < previousX ? 1 : -1;
@@ -213,18 +216,26 @@ export function mountPortrait({ stage, wrap, canvas, contact, intro, onReveal })
     const nextZone = overPortrait ? zoneAt(x, y) : null;
     if (nextZone !== zone) {
       zone = nextZone;
-      zoneSince = now;
+      zoneSince = performance.now();
     }
   }, { signal });
   stage.addEventListener("pointerleave", leave, { signal });
   window.addEventListener("blur", () => {
     leave();
-    press = null;
+    cancelPress();
     contactHover = false;
   }, { signal });
   wrap.addEventListener("pointerdown", (event) => {
     if (!draw || !event.isPrimary || event.button !== 0) return;
     const [x, y] = position(event);
+    if (event.target === cheek?.grip) {
+      press = {
+        id: event.pointerId, x, y, time: performance.now(), grip: true, pull: 0,
+        slack: 5 * PORTRAIT_SIZE / canvas.getBoundingClientRect().width,
+      };
+      wrap.setPointerCapture(event.pointerId);
+      return;
+    }
     if (overEarring(x, y)) {
       nudge(state.swing > 0 || (!state.swing && x < 945) ? -2.6 : 2.6);
       return;
@@ -232,70 +243,63 @@ export function mountPortrait({ stage, wrap, canvas, contact, intro, onReveal })
     if (hit(x, y)) press = { id: event.pointerId, x, y, time: performance.now() };
   }, { signal });
   window.addEventListener("pointercancel", (event) => {
-    if (press?.id === event.pointerId) press = null;
+    if (press?.id === event.pointerId) cancelPress();
+  }, { signal });
+  wrap.addEventListener("lostpointercapture", (event) => {
+    if (event.target === wrap && press?.id === event.pointerId) cancelPress();
   }, { signal });
   window.addEventListener("pointerup", (event) => {
     if (press?.id !== event.pointerId) return;
-    const { x, y, time } = press;
+    const { x, y, time, grip, dragging, pull } = press;
     press = null;
     const now = performance.now();
-    const target = zoneAt(x, y);
-    if (!target) return;
+    if (dragging) {
+      cheek.release();
+      cheekPoseUntil = now + (pull >= 16 ? 220 : 105);
+      nextBlink = cheekPoseUntil + 900;
+      if (pull >= 16) {
+        cheekPulls = cheekPulls.filter((at) => now - at < 14000);
+        cheekPulls.push(now);
+        if (cheekPulls.length >= 5) cheekAngryUntil = now + 880;
+      }
+      const stageRect = stage.getBoundingClientRect();
+      if (event.clientX < stageRect.left || event.clientX > stageRect.right ||
+          event.clientY < stageRect.top || event.clientY > stageRect.bottom) leave();
+      return;
+    }
+    const reaction = tapFaces[grip ? "cheek" : zoneAt(x, y)];
+    if (!reaction) return;
     const [upX, upY] = position(event);
     const moved = Math.hypot(upX - x, upY - y);
     if (moved > 65 && event.pointerType === "touch") return;
     nudge(x < 674 ? -.85 : .85);
-    interact(now);
-    act = null;
-    tap = null;
+    cheekPoseUntil = cheekAngryUntil = 0;
     if (moved > 65) tap = { name: moved > 135 ? "scared" : "scrunch", until: now + 850 };
     else if (now - time > 400) tap = { name: "closed", until: now + 360 };
-    else if (target === "nose") act = { frames: sneeze, index: 0, since: now };
-    else tap = { name: tapFaces[target], until: now + 960 };
+    else tap = { name: reaction, until: now + 960 };
   }, { signal });
 
   contact.addEventListener("pointerenter", (event) => {
     if (event.pointerType === "touch") return;
     contactHover = true;
-    interact(performance.now());
   }, { signal });
-  contact.addEventListener("pointerleave", () => {
-    if (!contactHover) return;
-    contactHover = false;
-  }, { signal });
+  contact.addEventListener("pointerleave", () => { contactHover = false; }, { signal });
   contact.addEventListener("focus", () => {
     contactFocus = contact.matches(":focus-visible");
-    interact(performance.now());
   }, { signal });
   contact.addEventListener("blur", () => { contactFocus = false; }, { signal });
 
   function moodAt(now) {
+    if (press?.dragging || now < cheekPoseUntil) return tugPose;
     if (contactHover || contactFocus) return "warm-smile";
+    if (now < cheekAngryUntil) return "angry";
     if (tap && tap.until > now) return tap.name;
-    if (!act && !press && !pointer && now >= nextIdle) {
-      act = { frames: idleActs[idleIndex++ % idleActs.length], index: 0, since: now, idle: true };
-      nextIdle = now + idleWait();
-    }
-    if (act) {
-      let [mood, duration] = act.frames[act.index];
-      while (now - act.since >= duration) {
-        act.since += duration;
-        act.index++;
-        const next = act.frames[act.index];
-        if (!next) {
-          act = null;
-          break;
-        }
-        [mood, duration] = next;
-      }
-      if (act) return mood;
-    }
     return pointer && now - zoneSince > 180 ? hoverFaces[zone] : undefined;
   }
 
   function frame(now) {
     raf = requestAnimationFrame(frame);
-    if (!visible || !draw || !bounds || !canvas.width) return;
+    if (!visible || !draw || !canvas.width || !canvas.height) return;
     if (opening) {
       if (dirty) {
         draw(context, state);
@@ -306,7 +310,6 @@ export function mountPortrait({ stage, wrap, canvas, contact, intro, onReveal })
     }
 
     const elapsed = now - lastFrame;
-    if (trackEyes(state.gaze, pointer, elapsed)) dirty = true;
     lastFrame = now;
     const expression = moodAt(now);
     const smiling = expression === "warm-smile";
@@ -320,12 +323,10 @@ export function mountPortrait({ stage, wrap, canvas, contact, intro, onReveal })
       dirty = true;
     }
     if (now >= nextBlink) {
-      if (!mood || gazeFrames.has(mood)) blinkFrom = now;
+      if (!mood) blinkFrom = now;
       nextBlink = now + 2900 + Math.random() * 3200;
     }
-    const blink = blinkPose(now - blinkFrom);
-    const idleGaze = !mood || gazeFrames.has(mood);
-    const target = (idleGaze && blink) || mood || resting;
+    const target = mood || blinkPose(now - blinkFrom) || resting;
     if (state.to !== target) {
       state.from = state.blend >= .5 ? state.to : state.from;
       state.to = target;
@@ -336,6 +337,8 @@ export function mountPortrait({ stage, wrap, canvas, contact, intro, onReveal })
     const blend = progress * progress * (3 - 2 * progress);
     if (state.blend !== blend) dirty = true;
     state.blend = blend;
+    const leavingTug = state.from === tugPose && blend < 1;
+    if (target !== tugPose && !leavingTug && trackEyes(state.gaze, pointer, elapsed)) dirty = true;
 
     // Exact damped pendulum solution keeps the pivot steady across frame rates.
     if (swingVelocity || state.swing) {
@@ -352,21 +355,30 @@ export function mountPortrait({ stage, wrap, canvas, contact, intro, onReveal })
       }
       dirty = true;
     }
-    if (!dirty) return;
-    draw(context, state);
-    canvas.dataset.ready = "true";
-    dirty = false;
+    const stretched = cheek?.step(elapsed);
+    if (dirty) {
+      draw(context, state);
+      canvas.dataset.ready = "true";
+      dirty = false;
+      cheek?.paint(true);
+    } else if (stretched) {
+      cheek.paint(false);
+    }
   }
 
-  // Load the sheets together so the static image can stay visible if any asset fails.
+  // Keep the static portrait visible until every registered pose is ready.
   Promise.all([
-    load("rest"), load("half-blink"), load("blink"), load("gaze-left"), load("without-drop"),
-    ...atlasNames.map((name) => load(`poses/${name}`)),
+    load(portraitSrc),
+    load("portrait/half-blink.webp"),
+    load("portrait/blink.webp"),
+    load("portrait/without-drop.webp"),
+    ...atlasNames.map((name) => load(`portrait/poses/${name}.webp`)),
   ])
-    .then(([base, half, closed, left, background, ...sheets]) => {
+    .then(([base, half, closed, background, ...sheets]) => {
       if (signal.aborted) return;
       const atlases = Object.fromEntries(atlasNames.map((name, index) => [name, sheets[index]]));
-      draw = makePortraitArt({ base, half, closed, left, background, atlases });
+      draw = makePortraitArt({ base, half, closed, background, atlases });
+      cheek = mountCheek(wrap, canvas, signal);
       hit = portraitHitTest(base);
       raf = requestAnimationFrame(frame);
       if (opening) {
@@ -380,6 +392,7 @@ export function mountPortrait({ stage, wrap, canvas, contact, intro, onReveal })
 
   return () => {
     controller.abort();
+    cancelPress();
     clearTimeout(revealTimeout);
     skip.abort();
     cancelReveal?.();

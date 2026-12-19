@@ -1,13 +1,20 @@
-import { atlasFrames, atlasSize } from "./poses";
-
-export const PORTRAIT_SIZE = 1254;
+import { atlasFrames, atlasSize, PORTRAIT_SIZE, tugPose } from "./poses";
 
 const faceBounds = [427, 368, 891, 832];
-const facePath = "M541 436 C565 419 597 415 622 416 Q642 404 672 400 Q705 383 737 398 C755 414 772 445 800 449 C831 452 850 470 853 497 Q858 521 851 544 C840 568 846 585 858 612 Q876 648 854 691 Q837 739 793 779 Q770 797 741 800 Q711 779 673 760 Q621 738 578 727 Q567 695 541 678 Q528 663 520 651 Q516 632 510 619 Q500 600 493 579 Q485 552 510 526 Q527 508 525 479 Q525 451 541 436Z";
-// Preserve the original brows, hairline and bindi across all expression sheets.
-const skinBoundary = "M511 531 Q567 491 640 485 L708 469 Q776 440 845 443 L870 832 H427 V706 Q504 686 526 652 Q523 623 505 601 Q492 588 492 574 Q495 553 511 531Z";
-const eyePath = "M492 577 C491 547 517 518 545 506 C579 494 605 507 628 527 Q645 548 643 578 Q628 596 578 604 Q518 617 494 594Z M713 532 Q710 497 739 473 Q772 444 810 448 Q843 452 857 480 Q860 511 836 528 Q801 545 757 556 Q721 562 713 532Z";
-const detailsPath = eyePath + " M609 685 Q678 652 724 643 Q801 633 829 652 Q842 669 821 711 Q808 755 758 786 Q725 782 686 760 Q641 746 616 731Z";
+// The blink is registered to the master, including the fine curls crossing the
+// outer corners. Cover the resting lashes and creases before adding any tile.
+const socketPath = "M445 555 Q477 473 575 486 Q649 480 661 560 L641 615 L457 634Z M688 534 Q690 430 782 427 Q863 410 888 489 L864 559 L710 574Z";
+// Keep the tile inside the two curls. The lower edges include the tips of the
+// closed lashes so they cannot peek out below an open eye.
+const eyePath = "M482 559 Q501 528 516 509 Q600 478 651 543 L642 609 Q557 633 505 617 Q483 591 482 559Z M699 534 Q704 461 792 444 Q848 471 864 499 Q866 514 856 540 Q803 564 715 566Z";
+// Feather onto the cheek above the knuckles. Some tiles include a second
+// outline of the hand higher than the one in the master portrait.
+const facePath = "M526 552 Q634 539 711 501 L838 511 Q830 558 850 607 Q876 648 854 691 Q837 739 793 779 Q770 797 741 800 Q711 779 673 760 Q636 745 607 717 Q597 679 547 650 Q535 610 514 583Z";
+const nosePath = "M655 572 Q679 554 711 562 Q737 570 753 601 Q767 626 744 644 Q711 661 679 650 Q650 643 640 621 Q634 596 655 572Z";
+const mouthPath = "M609 685 Q660 656 707 658 Q788 635 829 652 Q842 669 821 711 Q808 755 758 786 Q725 782 686 760 Q641 746 616 731Z";
+// Follow the lowered brows, then keep the original curl
+// below the outer lashes on both uses of the scrunch artwork.
+const tugLimit = "M460 550 Q540 515 612 531 Q660 542 706 514 Q797 448 866 458 V832 H580 L530 607 Q510 596 491 596 L460 585Z";
 
 const dropBounds = [874, 697, 1023, 813];
 const dropPivot = [945, 702];
@@ -96,6 +103,7 @@ function makeJewelry(base, background) {
     stamp(context, replaceMask);
     context.globalCompositeOperation = "lighter";
     stamp(context, clean);
+    context.globalCompositeOperation = "source-over";
   });
   return { drop, portrait };
 }
@@ -138,12 +146,12 @@ const eyes = [
   {
     x: 198, y: 235,
     open: "M78 272 C85 199 214 153 288 225 Q313 250 309 257 C251 270 85 336 78 272Z",
-    half: "M79 289 C139 247 279 155 315 259 C244 279 95 324 79 289Z",
+    half: "M78 289 C140 245 277 155 315 259 C239 279 104 320 78 289Z",
   },
   {
     x: 616, y: 136,
     open: "M510 199 C529 102 675 53 746 126 C727 182 569 200 510 199Z",
-    half: "M519 203 C554 123 655 116 746 124 C714 178 590 188 519 203Z",
+    half: "M518 204 C556 124 657 116 750 124 C732 176 591 193 518 204Z",
   },
 ];
 
@@ -211,6 +219,8 @@ function makeTrackingEyes(forward) {
       context.fill(path);
       context.drawImage(iris, x - 66 + gaze.x, y - 66 + gaze.y);
       stamp(context, shade, .86);
+      // Darken the rim without painting a light outline over a moving pupil.
+      context.globalCompositeOperation = "multiply";
       context.strokeStyle = "#421b13a8";
       context.lineWidth = 4;
       context.stroke(path);
@@ -220,41 +230,35 @@ function makeTrackingEyes(forward) {
   };
 }
 
-export function makePortraitArt({ base, half, closed, left, background, atlases }) {
+export function makePortraitArt({ base, half, closed, background, atlases }) {
+  const sockets = shape(faceBounds, socketPath, 5);
+  const cleanEyes = layer(faceBounds, (context) => {
+    crop(context, closed, faceBounds);
+    mask(context, sockets);
+  });
+  const eyesMask = shape(faceBounds, eyePath, 3);
   const faceMask = shape(faceBounds, facePath, 9);
-  const skinLimit = shape(faceBounds, skinBoundary, 6);
   faceMask.context.filter = "none";
-  mask(faceMask.context, skinLimit);
-  // Keep the feathered edge entirely below the brows, even at full resolution.
-  faceMask.context.clearRect(427, 368, 230, 112);
-  faceMask.context.clearRect(657, 368, 234, 76);
-  const eyesMask = shape(faceBounds, eyePath, 4.5);
-  const details = shape(faceBounds, detailsPath, 4.5);
+  stamp(faceMask.context, eyesMask);
+  const details = shape(faceBounds, nosePath + mouthPath, 4.5);
+  details.context.filter = "none";
+  stamp(details.context, sockets);
   const frames = new Map();
 
-  function add(name, draw, eyesOnly) {
-    const artwork = layer(faceBounds, (context) => {
-      if (eyesOnly) {
-        crop(context, base, faceBounds);
-        const eyes = layer(faceBounds, (brush) => {
-          draw(brush);
-          mask(brush, eyesMask);
-        });
-        stamp(context, eyes);
-      } else {
-        draw(context);
-      }
-      mask(context, faceMask);
-    });
-    frames.set(name, artwork);
+  function add(name, draw, region = faceMask) {
+    frames.set(name, layer(faceBounds, (context) => {
+      draw(context);
+      mask(context, region);
+    }));
   }
 
-  add("rest", (context) => crop(context, base, faceBounds), false);
-  for (const [name, image] of [["half", half], ["closed", closed], ["left", left]]) {
-    add(name, (context) => crop(context, image, faceBounds), true);
-  }
+  add("rest", (context) => crop(context, base, faceBounds), sockets);
+  // The closed pose is already painted underneath every expression.
+  frames.set("closed", surface(faceBounds));
+  add("half", (context) => crop(context, half, faceBounds), eyesMask);
   for (const [name, [sheet, index, transform]] of Object.entries(atlasFrames)) {
-    add(name, (context) => paintTile(context, atlases[sheet], index, transform), sheet.startsWith("gaze"));
+    add(name, (context) => paintTile(context, atlases[sheet], index, transform),
+      name === "forward" ? eyesMask : faceMask);
   }
 
   const paintEyes = makeTrackingEyes(frames.get("forward"));
@@ -265,27 +269,44 @@ export function makePortraitArt({ base, half, closed, left, background, atlases 
   const smileCheeks = layer(faceBounds, (context) => {
     stamp(context, frames.get("hearts"));
     mask(context, cheekMask);
+    context.globalCompositeOperation = "destination-out";
+    stamp(context, sockets);
   });
-  // These expressions pull the painted brows down into the normal eyelid area.
-  // Use the clean closed lids as a backing so the resting pupils cannot show through.
+  // The scrunch lowers its painted brows into the eye area. Use the clean
+  // closed lids above its nose and mouth so the resting pupils cannot show through.
   const lowerFace = shape(faceBounds,
     "M465 626 Q550 629 631 602 L702 563 Q786 563 870 535 V832 H465Z", 5);
-  for (const name of ["scrunch", "sneeze"]) {
-    const expression = frames.get(name);
-    mask(expression.context, lowerFace);
-    frames.set(name, layer(faceBounds, (context) => {
-      stamp(context, frames.get("closed"));
-      stamp(context, expression);
-    }));
-  }
+  const scrunch = frames.get("scrunch");
+  // The tile's curl crosses the lower lid farther inward. Register
+  // just this corner before masking, leaving the lash line and nose fixed.
+  const tug = layer(faceBounds, (context) => {
+    stamp(context, scrunch);
+    const { x, y } = scrunch;
+    for (let row = 566; row < 628; row++) {
+      const shift = 24 * Math.sin(Math.PI * (row - 566) / 62) ** 2;
+      context.clearRect(460, row, 130, 1);
+      context.drawImage(scrunch.image, 460 - x + shift, row - y, 130 - shift, 1, 460, row, 130, 1);
+    }
+    mask(context, shape(faceBounds, tugLimit, 4));
+  });
+  frames.set(tugPose, tug);
+  reset(scrunch);
+  stamp(scrunch.context, tug);
+  mask(scrunch.context, lowerFace);
 
   const transition = surface(faceBounds);
   const sharpFeatures = surface(faceBounds);
   const jewelry = makeJewelry(base, background);
+  stamp(jewelry.portrait.context, cleanEyes);
 
   return function draw(context, { from, to, blend, swing = 0, smile = 0, gaze }) {
     context.clearRect(0, 0, PORTRAIT_SIZE, PORTRAIT_SIZE);
     stamp(context, jewelry.portrait);
+    // Pass through a half blink in either direction before switching to the pout.
+    const tugging = from === tugPose || to === tugPose;
+    const amount = to === tugPose ? blend : 1 - blend;
+    const current = blend < .5 ? from : to;
+    const midway = tugging && current === "forward" && amount >= .13;
     const first = frames.get(from) ?? frames.get("rest");
     const second = frames.get(to) ?? frames.get("rest");
     if (first === second || blend >= 1) {
@@ -296,10 +317,11 @@ export function makePortraitArt({ base, half, closed, left, background, atlases 
       reset(transition);
       mixPatch(transition.context, first, second, blend);
 
-      // Both eyes and the lips come from one pose even halfway through a transition.
-      // Dissolve the low-contrast surrounding skin without stacking pupils or teeth.
+      // Switch facial landmarks together. Only the surrounding skin dissolves,
+      // so eyes, nostrils, lips, and lashes cannot double up.
       reset(sharpFeatures);
-      stamp(sharpFeatures.context, blend < .5 ? first : second);
+      const landmarks = blend < .5 ? first : second;
+      stamp(sharpFeatures.context, midway ? frames.get("half") : landmarks);
       mask(sharpFeatures.context, details);
       transition.context.globalCompositeOperation = "destination-out";
       stamp(transition.context, details);
@@ -308,7 +330,7 @@ export function makePortraitArt({ base, half, closed, left, background, atlases 
       transition.context.globalCompositeOperation = "source-over";
       stamp(context, transition);
     }
-    const pose = blend < .5 ? from : to;
+    const pose = midway ? "half" : current;
     stamp(context, smileCheeks, smile * .62);
     if (gaze && (pose === "forward" || pose === "half")) {
       paintEyes(context, gaze, pose === "half" ? "half" : "open");
