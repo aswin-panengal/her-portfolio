@@ -3,10 +3,10 @@ import { atlasFrames, atlasSize, PORTRAIT_SIZE, tugPose } from "./poses";
 const faceBounds = [427, 368, 891, 832];
 // The blink is registered to the master, including the fine curls crossing the
 // outer corners. Cover the resting lashes and creases before adding any tile.
-const socketPath = "M445 555 Q477 473 575 486 Q649 480 661 560 L641 615 L457 634Z M688 534 Q690 430 782 427 Q863 410 888 489 L864 559 L710 574Z";
+const socketPath = "M453 558 Q477 473 575 486 Q649 480 661 560 Q650 618 538 629 Q455 640 453 558Z M688 534 Q690 430 782 427 Q852 410 875 489 Q883 554 763 571 Q697 580 688 534Z";
 // Keep the tile inside the two curls. The lower edges include the tips of the
 // closed lashes so they cannot peek out below an open eye.
-const eyePath = "M482 559 Q501 528 516 509 Q600 478 651 543 L642 609 Q557 633 505 617 Q483 591 482 559Z M699 534 Q704 461 792 444 Q848 471 864 499 Q866 514 856 540 Q803 564 715 566Z";
+const eyePath = "M482 559 Q501 528 516 509 Q600 478 651 543 Q648 585 610 591 Q538 618 501 610 Q483 591 482 559Z M699 534 Q704 461 792 444 Q848 471 864 499 Q866 530 825 544 Q775 564 715 557Z";
 // Feather onto the cheek above the knuckles. Some tiles include a second
 // outline of the hand higher than the one in the master portrait.
 const facePath = "M526 552 Q634 539 711 501 L838 511 Q830 558 850 607 Q876 648 854 691 Q837 739 793 779 Q770 797 741 800 Q711 779 673 760 Q636 745 607 717 Q597 679 547 650 Q535 610 514 583Z";
@@ -42,15 +42,29 @@ function stamp(context, patch, opacity = 1) {
   context.globalAlpha = 1;
 }
 
+// Draw only the soft shadow of the path. Canvas filter can silently leave
+// hard edges on WebKit. Shadow offsets are independent of the transform.
+function featherPath(context, radius, color, draw) {
+  const offset = context.canvas.width * 2;
+  context.save();
+  context.translate(-offset, 0);
+  context.shadowOffsetX = offset;
+  context.shadowColor = color;
+  context.shadowBlur = radius * 2;
+  draw();
+  context.restore();
+}
+
 function shape(bounds, path, feather, stroke = 0) {
   return layer(bounds, (context) => {
     const mask = new Path2D(path);
-    if (feather) context.filter = `blur(${feather}px)`;
-    context.fill(mask, "evenodd");
-    if (stroke) {
-      context.lineWidth = stroke;
-      context.stroke(mask);
-    }
+    featherPath(context, feather, "black", () => {
+      context.fill(mask, "evenodd");
+      if (stroke) {
+        context.lineWidth = stroke;
+        context.stroke(mask);
+      }
+    });
   });
 }
 
@@ -193,11 +207,9 @@ function makeTrackingEyes(forward) {
       const shade = surface([x - 140, y - 90, x + 140, y + 90]);
       const shadow = shade.context;
       shadow.clip(path);
-      shadow.strokeStyle = "#2c0d08";
       shadow.lineWidth = 18;
-      shadow.filter = "blur(11px)";
       shadow.translate(0, 9);
-      shadow.stroke(path);
+      featherPath(shadow, 11, "#2c0d08", () => shadow.stroke(path));
       return { path, shade };
     }
     return { x, y, iris, open: eyelid(open), half: eyelid(half) };
@@ -231,17 +243,15 @@ function makeTrackingEyes(forward) {
 }
 
 export function makePortraitArt({ base, half, closed, background, atlases }) {
-  const sockets = shape(faceBounds, socketPath, 5);
+  const sockets = shape(faceBounds, socketPath, 10);
   const cleanEyes = layer(faceBounds, (context) => {
     crop(context, closed, faceBounds);
     mask(context, sockets);
   });
-  const eyesMask = shape(faceBounds, eyePath, 3);
+  const eyesMask = shape(faceBounds, eyePath, 7);
   const faceMask = shape(faceBounds, facePath, 9);
-  faceMask.context.filter = "none";
   stamp(faceMask.context, eyesMask);
   const details = shape(faceBounds, nosePath + mouthPath, 4.5);
-  details.context.filter = "none";
   stamp(details.context, sockets);
   const frames = new Map();
 
