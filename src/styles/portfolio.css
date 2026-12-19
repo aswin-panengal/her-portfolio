@@ -326,13 +326,14 @@
   --letter-inset: clamp(1.25rem, 3.3vw, 2.85rem);
   display: grid;
   min-width: 0;
-  filter: drop-shadow(0 8px 12px #653d3c23);
 }
 
 .letter-sheet,
 .letter-result {
   grid-area: 1 / 1;
   min-width: 0;
+  /* A filter on the offscreen letter can paint a black tile at the top of WebKit's viewport. */
+  box-shadow: 0 8px 24px #653d3c23;
 }
 
 .letter-sheet {
